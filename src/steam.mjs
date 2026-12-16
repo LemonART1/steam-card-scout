@@ -1,6 +1,8 @@
 // Тонкая обёртка над публичными эндпоинтами Steam: магазин + Community Market.
 // Всё в долларах-центах (cc=us), потому что Маркет всё равно отдаёт цены в USD.
 
+import { STR, formatString } from './strings.js';
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20,18 +22,18 @@ export async function getJson(url, { retries = 4 } = {}) {
       continue;
     }
     if (res.status === 429 || res.status >= 500) {
-      if (attempt >= retries) throw new Error(`${res.status} на ${url}`);
+      if (attempt >= retries) throw new Error(formatString(STR.httpOnUrl, { status: res.status, url }));
       const wait = res.status === 429 ? 60000 : 5000 * (attempt + 1);
-      console.warn(`  ${res.status}, жду ${Math.round(wait / 1000)}с...`);
+      console.warn(formatString(STR.retryWait, { status: res.status, seconds: Math.round(wait / 1000) }));
       await sleep(wait);
       continue;
     }
-    if (!res.ok) throw new Error(`${res.status} на ${url}`);
+    if (!res.ok) throw new Error(formatString(STR.httpOnUrl, { status: res.status, url }));
     const text = await res.text();
     try {
       return JSON.parse(text);
     } catch {
-      throw new Error(`Не JSON в ответе на ${url}: ${text.slice(0, 120)}`);
+      throw new Error(formatString(STR.notJson, { url, text: text.slice(0, 120) }));
     }
   }
 }
@@ -95,9 +97,9 @@ export async function getOrderBook(marketHashName) {
   const res = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' } });
   if (res.status === 429) {
     await sleep(60000);
-    throw new Error('429 на странице предмета');
+    throw new Error(formatString(STR.httpOnUrl, { status: 429, url: marketHashName }));
   }
-  if (!res.ok) throw new Error(`${res.status} на ${marketHashName}`);
+  if (!res.ok) throw new Error(formatString(STR.httpOnUrl, { status: res.status, url: marketHashName }));
   const html = await res.text();
 
   const buy = html.match(/amtMaxBuyOrder\\*"?:\s*(\d+)/)?.[1];
@@ -126,12 +128,12 @@ export async function getMarketPage(marketHashName, { retries = 3 } = {}) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     const res = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' } });
     if (res.status === 429) {
-      if (attempt === retries) throw new Error(`429 на ${marketHashName}`);
-      console.warn(`  429 на странице карты, жду 60с...`);
+      if (attempt === retries) throw new Error(formatString(STR.httpOnUrl, { status: 429, url: marketHashName }));
+      console.warn(STR.retry429Page);
       await sleep(60000);
       continue;
     }
-    if (!res.ok) throw new Error(`${res.status} на ${marketHashName}`);
+    if (!res.ok) throw new Error(formatString(STR.httpOnUrl, { status: res.status, url: marketHashName }));
     html = await res.text();
     break;
   }

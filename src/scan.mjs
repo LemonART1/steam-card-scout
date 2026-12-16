@@ -17,10 +17,20 @@ import { fileURLToPath } from 'node:url';
 import { searchStore, getCards, detectFxRate, sleep } from './steam.mjs';
 import { verifyExact } from './verify.mjs';
 import { renderHtml } from './report.mjs';
+import { STR, STRINGS, formatString, getLanguage, setLanguage } from './strings.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const args = parseArgs(process.argv.slice(2));
+if (args.lang !== undefined && !STRINGS[args.lang]) {
+  console.error(STR.invalidLang);
+  process.exit(2);
+}
+setLanguage(args.lang || 'en');
+if (args.help) {
+  console.log(STR.helpScan);
+  process.exit(0);
+}
 const PAGES = Number(args.pages ?? 3);
 const LIMIT = Number(args.limit ?? 250);
 const DELAY = Number(args.delay ?? 1800);
@@ -83,15 +93,15 @@ function roughEvaluate(game, cards, rate) {
 
 
 async function main() {
-  console.log('Определяю курс USD->UAH по ценам Маркета...');
+  console.log(STR.detectingRate);
   const rate = args.rate ? Number(args.rate) : await detectFxRate();
-  console.log(`Курс: 1 USD ~ ${rate} UAH\n`);
+  console.log(formatString(STR.rateIs, { rate }));
 
-  console.log(`Собираю игры с карточками (${SPECIALS ? 'со скидкой' : 'все'}, сортировка ${SORT})...`);
+  console.log(formatString(STR.collecting, { mode: SPECIALS ? STR.specialsMode : STR.allMode, sort: SORT }));
   const seen = new Map();
   for (let page = START_PAGE; page < START_PAGE + PAGES && seen.size < LIMIT; page++) {
     const { games, totalCount } = await searchStore({ start: page * 100, specials: SPECIALS, sortBy: SORT, cc: 'ua', ignoreMature: ADULT_ONLY });
-    if (page === 0) console.log(`Всего в выдаче: ${totalCount}`);
+    if (page === 0) console.log(formatString(STR.totalFound, { count: totalCount }));
     if (!games.length) break;
     for (const g of games) {
       if (g.priceMinor <= 0) continue; // бесплатные: карточки за покупку не капают
@@ -99,12 +109,12 @@ async function main() {
       if (ADULT_ONLY && !g.descIds.includes(3)) continue;
       if (!seen.has(g.appid) && seen.size < LIMIT) seen.set(g.appid, g);
     }
-    console.log(`  страница ${page + 1}: набрано ${seen.size}`);
+    console.log(formatString(STR.pageCollected, { page: page + 1, count: seen.size }));
     await sleep(1500);
   }
 
   const games = [...seen.values()];
-  console.log(`\nЭтап 1 — прикидка по ${games.length} играм...\n`);
+  console.log(formatString(STR.stage1, { count: games.length }));
 
   const rows = [];
   let mismatches = 0;
@@ -118,13 +128,13 @@ async function main() {
       const cardGame = cards.normal[0]?.gameName;
       if (cardGame && !sameGame(cardGame, game.title)) {
         mismatches++;
-        console.warn(`[${i}/${games.length}] НЕ СОВПАДАЕТ: магазин "${game.title}" (appid ${game.appid}), на карточках "${cardGame}" — пропуск`);
+        console.warn(formatString(STR.mismatch, { i, total: games.length, title: game.title, appid: game.appid, cardGame }));
         await sleep(DELAY);
         continue;
       }
       const row = roughEvaluate(game, cards, rate);
       if (row && (row.setSize < MIN_SET || row.setSize > MAX_SET)) {
-        console.log(`[${i}/${games.length}] ${game.title.slice(0, 38).padEnd(38)} сет ${row.setSize} — вне фильтра`);
+        console.log(`${formatString(STR.outsideFilter, { i, total: games.length, title: game.title.slice(0, 38).padEnd(38), size: row.setSize })}`);
       } else if (row) {
         rows.push(row);
         console.log(
@@ -139,12 +149,12 @@ async function main() {
     await sleep(DELAY);
   }
 
-  console.log(`\nСверка названий с карточками: пропущено несовпадений — ${mismatches}`);
+  console.log(formatString(STR.nameCheckSummary, { count: mismatches }));
   printSetSizeBreakdown(rows);
 
   rows.sort((a, b) => b.rough.ratio - a.rough.ratio);
   const shortlist = rows.filter((r) => r.rough.ratio >= MIN_ROUGH).slice(0, VERIFY);
-  console.log(`\nЭтап 2 — точные цены в гривне для топ-${shortlist.length}...\n`);
+  console.log(formatString(STR.stage2, { count: shortlist.length }));
 
   for (const row of shortlist) {
     try {
@@ -156,7 +166,7 @@ async function main() {
         const pct = Math.round(row.exact.ratio * 100);
         const patient = Math.round(row.exact.patientRatio * 100);
         console.log(
-          `  ${row.title.slice(0, 34).padEnd(34)} ${fmt(row.priceUah)}₴  сразу ${fmt(row.exact.expectedUah)}₴ ${String(pct).padStart(4)}%  |  с ожиданием ${String(patient).padStart(4)}%${pct >= 100 ? '  <<< В ПЛЮС' : pct >= 70 ? '  <-- близко' : ''}`,
+          `  ${row.title.slice(0, 34).padEnd(34)} ${fmt(row.priceUah)}₴  ${STR.thInstant} ${fmt(row.exact.expectedUah)}₴ ${String(pct).padStart(4)}%  |  ${STR.thPatient} ${String(patient).padStart(4)}%${pct >= 100 ? STR.inPlus : pct >= 70 ? STR.closeTo : ''}`,
         );
       }
     } catch (err) {
@@ -167,10 +177,10 @@ async function main() {
   save(rows, rate);
 
   const verified = rows.filter((r) => r.exact);
-  console.log(`\nГотово. Игр с карточками: ${rows.length}, проверено точно: ${verified.length}`);
-  console.log(`Окупают полностью: ${verified.filter((r) => r.exact.ratio >= 1).length}`);
-  console.log(`Почти окупают (60%+): ${verified.filter((r) => r.exact.ratio >= 0.6 && r.exact.ratio < 1).length}`);
-  console.log(`Отчёт: data/${OUT}.html`);
+  console.log(formatString(STR.doneLine, { rows: rows.length, verified: verified.length }));
+  console.log(formatString(STR.paysFull, { count: verified.filter((r) => r.exact.ratio >= 1).length }));
+  console.log(formatString(STR.paysAlmost, { count: verified.filter((r) => r.exact.ratio >= 0.6 && r.exact.ratio < 1).length }));
+  console.log(formatString(STR.reportPathLine, { out: OUT }));
 }
 
 /** Сохраняет отчёт. Проверенные игры идут первыми, отсортированные по деньгам «сразу». */
@@ -180,7 +190,7 @@ function save(rows, rate) {
     return (b.exact?.ratio ?? b.rough.ratio) - (a.exact?.ratio ?? a.rough.ratio);
   });
   mkdirSync(resolve(ROOT, 'data'), { recursive: true });
-  const payload = { generatedAt: new Date().toISOString(), currency: 'UAH', usdRate: rate, count: sorted.length, results: sorted };
+  const payload = { generatedAt: new Date().toISOString(), currency: 'UAH', usdRate: rate, count: sorted.length, lang: getLanguage(), results: sorted };
   writeFileSync(resolve(ROOT, `data/${OUT}.json`), JSON.stringify(payload, null, 2));
   writeFileSync(resolve(ROOT, `data/${OUT}.html`), renderHtml(payload));
 }
@@ -199,8 +209,8 @@ function printSetSizeBreakdown(rows) {
   const sizes = [...groups.keys()].sort((a, b) => a - b);
   if (sizes.length < 2) return;
 
-  console.log('\nРазбивка по размеру сета (по данным прикидки):');
-  console.log('  сет  дропов  игр   средняя карта   средняя окупаемость');
+  console.log(STR.breakdownTitle);
+  console.log(STR.breakdownHeader);
   for (const size of sizes) {
     const g = groups.get(size);
     const avgCard = g.reduce((a, r) => a + r.rough.avgCardNetUah, 0) / g.length;

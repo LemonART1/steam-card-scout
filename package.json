@@ -1,0 +1,11 @@
+{
+  "name": "steam-card-scout",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Find Steam games whose trading cards pay back a noticeable part of the price",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}

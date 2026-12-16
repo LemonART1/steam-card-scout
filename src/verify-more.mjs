@@ -11,10 +11,20 @@ import { fileURLToPath } from 'node:url';
 import { sleep } from './steam.mjs';
 import { verifyExact } from './verify.mjs';
 import { renderHtml } from './report.mjs';
+import { STR, STRINGS, formatString, getLanguage, setLanguage } from './strings.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const args = parseArgs(process.argv.slice(2));
+if (args.lang !== undefined && !STRINGS[args.lang]) {
+  console.error(STR.invalidLang);
+  process.exit(2);
+}
+setLanguage(args.lang || 'en');
+if (args.help) {
+  console.log(STR.helpVerifyMore);
+  process.exit(0);
+}
 const FROM = String(args.from ?? 'report,report-2').split(',');
 const MIN_ROUGH = Number(args.minrough ?? 0.85);
 const MIN_LOTS = Number(args.minlots ?? 8);
@@ -38,7 +48,7 @@ for (const rep of reports) {
   }
 }
 const todo = [...pool.values()].sort((a, b) => b.rough.ratio - a.rough.ratio).slice(0, LIMIT);
-console.log(`Уже проверено: ${done.size}. К проверке: ${todo.length} (грубая оценка >= ${MIN_ROUGH}, лотов >= ${MIN_LOTS})\n`);
+console.log(formatString(STR.alreadyChecked, { done: done.size, count: todo.length, minrough: MIN_ROUGH, minlots: MIN_LOTS }));
 
 const verified = [];
 let i = 0;
@@ -51,23 +61,23 @@ for (const row of todo) {
     continue;
   }
   if (!row.exact) {
-    console.log(`[${i}/${todo.length}] ${row.title.slice(0, 40).padEnd(40)} нет ордеров`);
+    console.log(formatString(STR.noOrders, { i, total: todo.length, title: row.title.slice(0, 40).padEnd(40) }));
     continue;
   }
   verified.push(row);
   const pct = Math.round(row.exact.ratio * 100);
   console.log(
-    `[${i}/${todo.length}] ${row.title.slice(0, 36).padEnd(36)} ${String(row.priceUah).padStart(3)}₴  сразу ${String(pct).padStart(4)}%  с ожиданием ${String(Math.round(row.exact.patientRatio * 100)).padStart(4)}%  appid ${row.appid}${pct >= 90 ? '  <<< 90%+' : ''}`,
+    `[${i}/${todo.length}] ${row.title.slice(0, 36).padEnd(36)} ${String(row.priceUah).padStart(3)}₴  ${STR.thInstant} ${String(pct).padStart(4)}%  ${STR.thPatient} ${String(Math.round(row.exact.patientRatio * 100)).padStart(4)}%  appid ${row.appid}${pct >= 90 ? '  <<< 90%+' : ''}`,
   );
   save();
 }
 save();
-console.log(`\nГотово. Проверено: ${verified.length}, из них 90%+ сразу: ${verified.filter((r) => r.exact.ratio >= 0.9).length}. Отчёт: data/${OUT}.html`);
+console.log(formatString(STR.verifyDone, { verified: verified.length, count: verified.filter((r) => r.exact.ratio >= 0.9).length, out: OUT }));
 
 function save() {
   const sorted = [...verified].sort((a, b) => b.exact.ratio - a.exact.ratio);
   mkdirSync(resolve(ROOT, 'data'), { recursive: true });
-  const payload = { generatedAt: new Date().toISOString(), currency: 'UAH', usdRate: rate, count: sorted.length, results: sorted };
+  const payload = { generatedAt: new Date().toISOString(), currency: 'UAH', usdRate: rate, count: sorted.length, lang: getLanguage(), results: sorted };
   writeFileSync(resolve(ROOT, `data/${OUT}.json`), JSON.stringify(payload, null, 2));
   writeFileSync(resolve(ROOT, `data/${OUT}.html`), renderHtml(payload));
 }
