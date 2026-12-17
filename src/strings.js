@@ -1,7 +1,11 @@
 export const STRINGS = {
   en: {
-    detectingRate: "Detecting the USD->UAH rate from Market prices...",
-    rateIs: "Rate: 1 USD ~ {rate} UAH\n",
+    detectingRate: "Detecting the USD->{code} rate from Market prices...",
+    rateIs: "Rate: 1 USD ~ {rate} {code}\n",
+    currencyLine: "Currency: {code} (store region {region})",
+    listingsMode: "The Market shows buy orders only in {book}, so for {code} the payoff is counted from lowest listing prices (no buy order data).",
+    invalidCurrency: "--currency takes auto or one of: {list}.",
+    mixedCurrencies: "The source reports use different currencies, cannot combine them.",
     collecting: "Collecting games with cards ({mode}, sort {sort})...",
     specialsMode: "on sale",
     allMode: "all",
@@ -11,7 +15,7 @@ export const STRINGS = {
     mismatch: "[{i}/{total}] MISMATCH: store \"{title}\" (appid {appid}), cards say \"{cardGame}\" - skipping",
     outsideFilter: "[{i}/{total}] {title} set {size} - outside filter",
     nameCheckSummary: "\nCard name check: skipped mismatches - {count}",
-    stage2: "\nStage 2: exact UAH prices for the top {count}...\n",
+    stage2: "\nStage 2: exact Market prices for the top {count}...\n",
     inPlus: "  <<< IN PROFIT",
     closeTo: "  <-- close",
     doneLine: "\nDone. Games with cards: {rows}, verified exactly: {verified}",
@@ -28,7 +32,7 @@ export const STRINGS = {
     httpOnUrl: "{status} at {url}",
     notJson: "Non-JSON response from {url}: {text}",
     invalidLang: "--lang takes en or ru.",
-    helpScan: `steam-card-scout 1.0.0
+    helpScan: `steam-card-scout 1.1.0
 
 Usage:
   node src/scan.mjs [options]
@@ -40,11 +44,12 @@ Scan options:
   --verify <n>      Best candidates to verify exactly, 25 by default
   --delay <ms>      Pause between Market requests, 1800 by default
   --sort <mode>     Price_ASC, Discount_DESC, Reviews_DESC, Released_DESC
-  --rate <number>   USD to UAH rate by hand, auto-detected by default
+  --currency <code> auto, USD, EUR, RUB or UAH. auto uses the currency of your Market region
+  --rate <number>   USD to the report currency rate by hand, auto-detected by default
   --set <n>         Only sets of this size
   --minset/--maxset Set size range
   --minrough <0..1> Minimum rough ratio for exact verification
-  --maxprice <UAH>  Maximum game price in UAH
+  --maxprice <n>    Maximum game price in the report currency
   --startpage <n>   Catalog page to start from
   --adultonly       Adult-only games from the hidden part of the catalog
   --all             Not only discounted games
@@ -55,7 +60,7 @@ Scan options:
 Examples:
   node src/scan.mjs --pages 2 --limit 60 --verify 15 --delay 2500
   node src/scan.mjs --adultonly --startpage 8 --out report-adult`,
-    helpVerifyMore: `steam-card-scout 1.0.0
+    helpVerifyMore: `steam-card-scout 1.1.0
 
 Usage:
   node src/verify-more.mjs [options]
@@ -78,26 +83,34 @@ Example:
     warnThinMarketTitle: "few listings on the Market",
     tagExact: "exact",
     tagRough: "rough",
-    reportMeta: "Updated: {date} - games: {count} - UA region, prices in hryvnia - rate 1 USD ~ {rate} UAH",
+    tagListing: "listing",
+    reportMeta: "Updated: {date} - games: {count} - {region} region, prices in {code} - rate 1 USD ~ {rate} {code}",
     thGame: "Game",
     thPrice: "Price",
     thDiscount: "Discount",
     thSet: "Set / drops",
     thCard: "Card (net)",
     thInstant: "Sell now",
+    thListing: "At listing price",
     thPayoff: "Payoff",
     thPatient: "With waiting",
     thWorst: "Worst case",
     note1: "\"Payoff\" is calculated from the highest buy order, which is money you get right away.",
     note2: "\"With waiting\" means listing at the lowest sell price and waiting for a buyer; the gap can be twofold.",
-    note3: "\"Card (net)\" is the price after the Steam fee. In hryvnia the fee minimum is 1 UAH on each of its two parts, so 3 UAH becomes 1 UAH, 4 UAH becomes 2 UAH, and 5 UAH becomes 3 UAH.",
+    note3Uah: "\"Card (net)\" is the price after the Steam fee. In hryvnia the fee minimum is 1 UAH on each of its two parts, so 3 UAH becomes 1 UAH, 4 UAH becomes 2 UAH, and 5 UAH becomes 3 UAH.",
+    note3Cent: "\"Card (net)\" is the price after the Steam fee: 5% to Steam and 10% to the developer, each at least one minimum unit of the currency (a cent or a kopeck), so the cheapest cards lose a larger share.",
+    noteListing: "This report is in a currency other than the one of your Market region, and Steam shows buy orders only in the region currency. Income is counted from the lowest listing prices, the \"with waiting\" scenario: it needs a buyer and can be lower in practice.",
     note4: "\"Card income\" = average card price x drops (half the set). \"Worst case\" means the cheapest cards drop.",
-    note5: "\"Rough\" rows are calculated from dollar prices through the rate and can be wrong; \"exact\" rows are real Market prices in hryvnia.",
+    note5: "\"Rough\" rows are calculated from dollar prices through the rate and can be wrong; \"exact\" rows use real Market prices in the report currency.",
     note6: "Foils are not counted: they drop rarely, they are a bonus. Money lands in the Steam wallet and cannot be withdrawn.",
   },
   ru: {
-    detectingRate: "Определяю курс USD->UAH по ценам Маркета...",
-    rateIs: "Курс: 1 USD ~ {rate} UAH\n",
+    detectingRate: "Определяю курс USD->{code} по ценам Маркета...",
+    rateIs: "Курс: 1 USD ~ {rate} {code}\n",
+    currencyLine: "Валюта: {code} (регион магазина {region})",
+    listingsMode: "Маркет показывает ордера на покупку только в {book}, поэтому для {code} окупаемость считается по нижним лотам (данных по ордерам нет).",
+    invalidCurrency: "--currency принимает auto или одно из: {list}.",
+    mixedCurrencies: "Исходные отчёты в разных валютах, объединить их нельзя.",
     collecting: "Собираю игры с карточками ({mode}, сортировка {sort})...",
     specialsMode: "со скидкой",
     allMode: "все",
@@ -107,7 +120,7 @@ Example:
     mismatch: "[{i}/{total}] НЕ СОВПАДАЕТ: магазин \"{title}\" (appid {appid}), на карточках \"{cardGame}\" - пропуск",
     outsideFilter: "[{i}/{total}] {title} сет {size} - вне фильтра",
     nameCheckSummary: "\nСверка названий с карточками: пропущено несовпадений - {count}",
-    stage2: "\nЭтап 2: точные цены в гривне для топ-{count}...\n",
+    stage2: "\nЭтап 2: точные цены Маркета для топ-{count}...\n",
     inPlus: "  <<< В ПЛЮС",
     closeTo: "  <-- близко",
     doneLine: "\nГотово. Игр с карточками: {rows}, проверено точно: {verified}",
@@ -124,7 +137,7 @@ Example:
     httpOnUrl: "{status} на {url}",
     notJson: "Не JSON в ответе на {url}: {text}",
     invalidLang: "--lang принимает en или ru.",
-    helpScan: `steam-card-scout 1.0.0
+    helpScan: `steam-card-scout 1.1.0
 
 Использование:
   node src/scan.mjs [параметры]
@@ -136,11 +149,12 @@ Example:
   --verify <n>      Лучших кандидатов для точной проверки, по умолчанию 25
   --delay <мс>      Пауза между запросами к Маркету, по умолчанию 1800
   --sort <режим>    Price_ASC, Discount_DESC, Reviews_DESC, Released_DESC
-  --rate <число>    Курс USD к UAH вручную, по умолчанию определяется сам
+  --currency <код>  auto, USD, EUR, RUB или UAH. auto берёт валюту вашего региона Маркета
+  --rate <число>    Курс USD к валюте отчёта вручную, по умолчанию определяется сам
   --set <n>         Только сеты указанного размера
   --minset/--maxset Диапазон размера сета
   --minrough <0..1> Минимальная грубая оценка для точной проверки
-  --maxprice <UAH>  Потолок цены игры в гривне
+  --maxprice <n>    Потолок цены игры в валюте отчёта
   --startpage <n>   Страница каталога, с которой начинать
   --adultonly       Игры Adult Only Sexual Content из скрытой части каталога
   --all             Не только игры со скидкой
@@ -151,7 +165,7 @@ Example:
 Примеры:
   node src/scan.mjs --pages 2 --limit 60 --verify 15 --delay 2500
   node src/scan.mjs --adultonly --startpage 8 --out report-adult`,
-    helpVerifyMore: `steam-card-scout 1.0.0
+    helpVerifyMore: `steam-card-scout 1.1.0
 
 Использование:
   node src/verify-more.mjs [параметры]
@@ -174,21 +188,25 @@ Example:
     warnThinMarketTitle: "мало лотов на Маркете",
     tagExact: "точно",
     tagRough: "прикидка",
-    reportMeta: "Обновлено: {date} - игр: {count} - регион UA, цены в гривне - курс 1 USD ~ {rate} UAH",
+    tagListing: "по лотам",
+    reportMeta: "Обновлено: {date} - игр: {count} - регион {region}, цены в {code} - курс 1 USD ~ {rate} {code}",
     thGame: "Игра",
     thPrice: "Цена",
     thDiscount: "Скидка",
     thSet: "Сет / дропов",
     thCard: "Карта (на руки)",
     thInstant: "Доход сразу",
+    thListing: "По цене лота",
     thPayoff: "Окупаемость",
     thPatient: "С ожиданием",
     thWorst: "Худший случай",
     note1: "«Окупаемость» считается по максимальному ордеру на покупку, это деньги, которые получите сразу.",
     note2: "«С ожиданием» это если выставить лот по нижней цене продажи и дождаться покупателя; разрыв бывает двукратным.",
-    note3: "«Карта (на руки)» это цена после комиссии Steam. В гривне у комиссии минимум 1₴ на каждую из двух частей, поэтому 3₴ превращаются в 1₴, 4₴ в 2₴, 5₴ в 3₴.",
+    note3Uah: "«Карта (на руки)» это цена после комиссии Steam. В гривне у комиссии минимум 1₴ на каждую из двух частей, поэтому 3₴ превращаются в 1₴, 4₴ в 2₴, 5₴ в 3₴.",
+    note3Cent: "«Карта (на руки)» это цена после комиссии Steam: 5% Steam и 10% разработчику, каждая часть не меньше одной минимальной единицы валюты (цента или копейки), поэтому самые дешёвые карты теряют большую долю.",
+    noteListing: "Этот отчёт в валюте, которая не совпадает с валютой вашего региона Маркета, а ордера на покупку Steam показывает только в ней. Доход посчитан по нижним лотам, это сценарий «с ожиданием»: нужен покупатель, и на деле выйти может меньше.",
     note4: "«Доход с карт» = средняя цена карты × число дропов (половина сета). «Худший случай» это если выпадут самые дешёвые карты.",
-    note5: "Строки «прикидка» посчитаны по долларовым ценам через курс и могут ошибаться; «точно» это реальные цены Маркета в гривне.",
+    note5: "Строки «прикидка» посчитаны по долларовым ценам через курс и могут ошибаться; «точно» это реальные цены Маркета в валюте отчёта.",
     note6: "Фойлы не учитываются: падают редко, это бонус. Деньги приходят на кошелёк Steam, вывести их нельзя.",
   },
 };

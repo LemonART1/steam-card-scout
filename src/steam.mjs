@@ -1,7 +1,8 @@
 // Тонкая обёртка над публичными эндпоинтами Steam: магазин + Community Market.
-// Всё в долларах-центах (cc=us), потому что Маркет всё равно отдаёт цены в USD.
+// Поиск карточек по умолчанию в долларах (Маркет отдаёт там только USD), точные цены по валюте запроса.
 
 import { STR, formatString } from './strings.js';
+import { CURRENCIES, parseMoney, sellerNetUnits } from './currencies.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
 
@@ -40,43 +41,30 @@ export async function getJson(url, { retries = 4 } = {}) {
 
 /**
  * Сколько продавец реально получит на руки, если покупатель платит buyerUnits.
- *
- * Steam берёт 5% (себе) + 10% (разработчику), считая их ОТ цены продавца,
- * и у каждой комиссии есть минимум в одну минимальную единицу валюты.
- * В долларах эта единица — 1 цент, в гривне — целая гривна, и это меняет всё:
- *   USD: $0.08 -> $0.06 на руки (25% потерь)
- *   UAH:    3₴ ->    1₴ на руки (67% потерь!),  4₴ -> 2₴,  5₴ -> 3₴
- *
- * @param buyerUnits цена для покупателя в минимальных единицах комиссии
- *                   (центы для USD, целые гривны для UAH)
+ * Комиссия считается в единицах комиссии валюты: центы для USD и EUR, копейки для RUB,
+ * целые гривны для UAH (см. currencies.mjs). Оставлено для совместимости.
  */
-export function sellerNet(buyerUnits) {
-  for (let seller = buyerUnits; seller >= 1; seller--) {
-    const fee = Math.max(1, Math.floor(seller * 0.05)) + Math.max(1, Math.floor(seller * 0.10));
-    if (seller + fee <= buyerUnits) return seller;
-  }
-  return 0;
-}
+export const sellerNet = sellerNetUnits;
 
 /**
- * Точная цена одной карты в гривне. Единственный эндпоинт, который уважает
- * currency=18, — зато по одному запросу на карту, так что дёргаем его
+ * Цена одной карты в выбранной валюте кошелька. Единственный эндпоинт, который уважает
+ * параметр currency для любой валюты, но по одному запросу на карту, поэтому его дёргают
  * только для отобранных кандидатов.
  *
- * Возвращает целые гривны: именно в них Steam считает и комиссию, и шаг цены.
+ * Возвращает цены в десятичных единицах валюты (5.43 = 5,43 руб.). lowest это нижний лот
+ * с комиссией, то есть цена для покупателя.
  */
-export async function getPriceUah(marketHashName, { appid = 753, currency = 18 } = {}) {
+export async function getPrice(marketHashName, { appid = 753, currency = 18 } = {}) {
   const params = new URLSearchParams({
     appid: String(appid),
     market_hash_name: marketHashName,
     currency: String(currency),
-    country: 'UA',
   });
   const data = await getJson(`https://steamcommunity.com/market/priceoverview/?${params}`);
   if (!data.success) return null;
   return {
-    lowestUah: parseMoney(data.lowest_price),
-    medianUah: parseMoney(data.median_price),
+    lowest: parseMoney(data.lowest_price),
+    median: parseMoney(data.median_price),
     volume: Number(String(data.volume || '0').replace(/[^\d]/g, '')) || 0,
   };
 }
@@ -90,7 +78,9 @@ export async function getPriceUah(marketHashName, { appid = 753, currency = 18 }
  *
  * Данные берём из HTML страницы предмета: новый фронтенд Маркета встраивает их
  * в SSR-состояние (старого Market_LoadOrderSpread + itemordershistogram больше нет).
- * Значения в сотых долях валюты региона, определяемой по IP: 700 = 7,00₴.
+ * Значения в сотых долях валюты региона, которую Steam определяет по IP: 700 = 7,00₴.
+ * Выбрать другую валюту у этой страницы нельзя (проверено: параметры и cookie не работают),
+ * поэтому вместе с ценами возвращается currencyId (eCurrency из страницы).
  */
 export async function getOrderBook(marketHashName) {
   const url = `https://steamcommunity.com/market/listings/753/${encodeURIComponent(marketHashName)}`;
@@ -106,9 +96,11 @@ export async function getOrderBook(marketHashName) {
   const sell = html.match(/amtMinSellOrder\\*"?:\s*(\d+)/)?.[1];
   if (buy === undefined && sell === undefined) return null;
 
+  const currencyId = Number(html.match(/eCurrency\\*"?\s*:\s*(\d+)/)?.[1]) || null;
   return {
-    buyOrder: buy !== undefined ? Number(buy) / 100 : null,   // за столько купят сейчас
-    sellListing: sell !== undefined ? Number(sell) / 100 : null, // за столько висит нижний лот
+    currencyId,
+    buyOrderMinor: buy !== undefined ? Number(buy) : null,     // за столько купят сейчас, в сотых долях
+    sellListingMinor: sell !== undefined ? Number(sell) : null, // за столько висит нижний лот
   };
 }
 
@@ -173,50 +165,42 @@ export async function getMarketPage(marketHashName, { retries = 3 } = {}) {
 }
 
 /**
- * Настоящий курс USD->UAH: цена одного и того же предмета Маркета в двух валютах.
- * Считать по ценам игр нельзя — там региональное ценообразование Steam, а не курс.
- * Берём ликвидные предметы, чтобы округление до целой гривны меньше искажало.
+ * Настоящий курс USD -> валюта: цена одного и того же предмета Маркета в двух валютах.
+ * Считать по ценам игр нельзя: там региональное ценообразование Steam, а не курс.
+ * Берём ликвидные предметы, чтобы округление меньше искажало. Для USD курс равен 1.
  */
-export async function detectFxRate(samples = [
+export async function detectFxRate(currency = CURRENCIES.UAH, samples = [
   { appid: 730, name: 'Fracture Case' },
   { appid: 730, name: 'Revolution Case' },
   { appid: 753, name: '620-Mannequin' },
 ]) {
+  if (currency.code === 'USD') return 1;
   const rates = [];
   for (const s of samples) {
     try {
-      const [uah, usd] = [
-        await getPriceUah(s.name, { appid: s.appid, currency: 18 }),
-        await (await sleep(1500), getPriceUah(s.name, { appid: s.appid, currency: 1 })),
-      ];
-      const a = uah?.medianUah;
-      const b = usd?.medianUah; // тот же парсер, просто значение в долларах
-      if (a && b) rates.push(a / b);
+      const target = await getPrice(s.name, { appid: s.appid, currency: currency.id });
+      await sleep(1500);
+      const usd = await getPrice(s.name, { appid: s.appid, currency: 1 });
+      if (target?.median && usd?.median) rates.push(target.median / usd.median);
     } catch { /* пропускаем неудачный образец */ }
     await sleep(1500);
   }
-  if (!rates.length) return 42;
+  if (!rates.length) return currency.defaultRate;
   rates.sort((x, y) => x - y);
   return Math.round(rates[Math.floor(rates.length / 2)] * 100) / 100;
 }
 
-/** "5₴" -> 5, "3,58₴" -> 3.58, "$1,234.50" -> 1234.5 */
-function parseMoney(text) {
-  if (!text) return null;
-  let cleaned = String(text).replace(/[^\d,.\s]/g, '').replace(/\s/g, '');
-  // "1,234.50" — запятая как разделитель тысяч; "3,58" — как десятичная.
-  cleaned = cleaned.includes('.') && cleaned.includes(',')
-    ? cleaned.replace(/,/g, '')
-    : cleaned.replace(',', '.');
-  const value = parseFloat(cleaned);
-  return Number.isFinite(value) ? value : null;
+/** Валюта, в которой Steam показывает ордербук с этого IP. Маркет не даёт её выбрать. */
+export async function detectBookCurrency(probe = '620-Mannequin') {
+  const book = await getOrderBook(probe);
+  return book?.currencyId ?? null;
 }
 
 /**
  * Страница поиска магазина. category2=29 — «Steam Trading Cards».
  * Возвращает [{ appid, title, priceCents, discountPct, originalCents }].
  */
-export async function searchStore({ start = 0, specials = true, sortBy = 'Price_ASC', maxPriceCents = null, cc = 'ua', ignoreMature = false } = {}) {
+export async function searchStore({ start = 0, specials = true, sortBy = 'Price_ASC', maxPriceCents = null, cc = 'us', ignoreMature = false } = {}) {
   const params = new URLSearchParams({
     query: '',
     start: String(start),
@@ -249,7 +233,7 @@ export async function searchStore({ start = 0, specials = true, sortBy = 'Price_
     const appid = row.match(/data-ds-appid="(\d+)"/)?.[1];
     if (!appid || appid.includes(',')) continue; // пачки/бандлы пропускаем
     const title = row.match(/<span class="title">([^<]+)<\/span>/)?.[1];
-    // data-price-final всегда в сотых долях валюты региона: 22500 = 225₴, 499 = $4.99
+    // data-price-final всегда в сотых долях валюты региона: 22500 = 225₴, 499 = $4.99, 36900 = 369 руб.
     const priceMinor = row.match(/data-price-final="(\d+)"/)?.[1];
     if (!title || priceMinor === undefined) continue;
 

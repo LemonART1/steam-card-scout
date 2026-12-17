@@ -8,7 +8,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sleep } from './steam.mjs';
+import { detectBookCurrency } from './steam.mjs';
+import { currencyByCode, currencyById, normalizePayload } from './currencies.mjs';
 import { verifyExact } from './verify.mjs';
 import { renderHtml } from './report.mjs';
 import { STR, STRINGS, formatString, getLanguage, setLanguage } from './strings.js';
@@ -32,8 +33,17 @@ const LIMIT = Number(args.limit ?? 80);
 const DELAY = Number(args.delay ?? 2000);
 const OUT = String(args.out ?? 'report-3');
 
-const reports = FROM.map((name) => JSON.parse(readFileSync(resolve(ROOT, `data/${name}.json`), 'utf8')));
+const reports = FROM.map((name) => normalizePayload(JSON.parse(readFileSync(resolve(ROOT, `data/${name}.json`), 'utf8'))));
 const rate = reports[0].usdRate;
+// Все отчёты-источники должны быть в одной валюте, иначе цены не сравнить.
+const currency = currencyByCode(reports[0].currency);
+if (!currency || reports.some((r) => r.currency !== reports[0].currency)) {
+  console.error(STR.mixedCurrencies);
+  process.exit(2);
+}
+// Ордера Steam отдаёт только в валюте региона по IP: если она другая, считаем по нижним лотам.
+const bookCurrency = currencyById(await detectBookCurrency().catch(() => null));
+const mode = bookCurrency && bookCurrency.code === currency.code ? 'orders' : 'listings';
 
 // Игры, уже проверенные по ордерам в любом из отчётов, повторно не трогаем.
 const done = new Set();
@@ -55,7 +65,7 @@ let i = 0;
 for (const row of todo) {
   i++;
   try {
-    row.exact = await verifyExact(row, DELAY);
+    row.exact = await verifyExact(row, DELAY, { currency, mode });
   } catch (err) {
     console.warn(`[${i}/${todo.length}] ${row.title}: ${err.message}`);
     continue;
@@ -67,7 +77,7 @@ for (const row of todo) {
   verified.push(row);
   const pct = Math.round(row.exact.ratio * 100);
   console.log(
-    `[${i}/${todo.length}] ${row.title.slice(0, 36).padEnd(36)} ${String(row.priceUah).padStart(3)}₴  ${STR.thInstant} ${String(pct).padStart(4)}%  ${STR.thPatient} ${String(Math.round(row.exact.patientRatio * 100)).padStart(4)}%  appid ${row.appid}${pct >= 90 ? '  <<< 90%+' : ''}`,
+    `[${i}/${todo.length}] ${row.title.slice(0, 36).padEnd(36)} ${String(row.price).padStart(6)} ${currency.code}  ${mode === 'listings' ? STR.thListing : STR.thInstant} ${String(pct).padStart(4)}%  ${STR.thPatient} ${String(Math.round(row.exact.patientRatio * 100)).padStart(4)}%  appid ${row.appid}${pct >= 90 ? '  <<< 90%+' : ''}`,
   );
   save();
 }
@@ -77,7 +87,7 @@ console.log(formatString(STR.verifyDone, { verified: verified.length, count: ver
 function save() {
   const sorted = [...verified].sort((a, b) => b.exact.ratio - a.exact.ratio);
   mkdirSync(resolve(ROOT, 'data'), { recursive: true });
-  const payload = { generatedAt: new Date().toISOString(), currency: 'UAH', usdRate: rate, count: sorted.length, lang: getLanguage(), results: sorted };
+  const payload = { generatedAt: new Date().toISOString(), currency: currency.code, mode, usdRate: rate, count: sorted.length, lang: getLanguage(), results: sorted };
   writeFileSync(resolve(ROOT, `data/${OUT}.json`), JSON.stringify(payload, null, 2));
   writeFileSync(resolve(ROOT, `data/${OUT}.html`), renderHtml(payload));
 }
